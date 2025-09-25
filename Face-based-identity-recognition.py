@@ -14,14 +14,15 @@ def capture_images(person_name, num_samples=20):
     save_path = f"dataset/{person_name}"
     os.makedirs(save_path, exist_ok=True)
 
-    # Countdown
+    # Countdown (black background only showing number)
     for i in range(3, 0, -1):
         ret, frame = cap.read()
         if not ret:
             continue
-        cv2.putText(frame, str(i), (250, 250),
+        black_screen = np.zeros_like(frame)
+        cv2.putText(black_screen, str(i), (250, 250),
                     cv2.FONT_HERSHEY_SIMPLEX, 5, (0, 0, 255), 5)
-        cv2.imshow("Countdown", frame)
+        cv2.imshow("Countdown", black_screen)
         cv2.waitKey(1000)
     cv2.destroyWindow("Countdown")
 
@@ -43,7 +44,7 @@ def capture_images(person_name, num_samples=20):
             cv2.putText(frame, f"{person_name} {count}/{num_samples}",
                         (x, y-10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0,255,0), 2)
 
-            time.sleep(0.3)  # wait 200ms before next capture
+            time.sleep(0.2)  # wait 200ms before next capture
 
             if count >= num_samples:
                 cap.release()
@@ -57,7 +58,6 @@ def capture_images(person_name, num_samples=20):
 
     cap.release()
     cv2.destroyAllWindows()
-
 
 # -----------------------------
 # Train model
