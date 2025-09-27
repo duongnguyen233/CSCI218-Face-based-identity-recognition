@@ -2,6 +2,7 @@ import cv2
 import os
 import time
 import numpy as np
+import face_recognition
 from sklearn.neighbors import KNeighborsClassifier
 
 # -----------------------------
@@ -9,7 +10,6 @@ from sklearn.neighbors import KNeighborsClassifier
 # -----------------------------
 def capture_images(person_name, num_samples=20):
     cap = cv2.VideoCapture(0)
-    face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
 
     save_path = f"dataset/{person_name}"
     os.makedirs(save_path, exist_ok=True)
@@ -31,20 +31,20 @@ def capture_images(person_name, num_samples=20):
     count = 0
     while True:
         ret, frame = cap.read()
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        faces = face_cascade.detectMultiScale(gray, 1.3, 5)
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
 
-        for (x, y, w, h) in faces:
+        # detect faces
+        boxes = face_recognition.face_locations(rgb)
+
+        for (top, right, bottom, left) in boxes:
             count += 1
-            face = gray[y:y+h, x:x+w]
-            face_resized = cv2.resize(face, (200, 200))
-            cv2.imwrite(f"{save_path}/{count}.jpg", face_resized)
+            face = rgb[top:bottom, left:right]
+            save_file = f"{save_path}/{count}.jpg"
+            cv2.imwrite(save_file, cv2.cvtColor(face, cv2.COLOR_RGB2BGR))
 
-            cv2.rectangle(frame, (x, y), (x+w, y+h), (0,255,0), 2)
+            cv2.rectangle(frame, (left, top), (right, bottom), (0,255,0), 2)
             cv2.putText(frame, f"{person_name} {count}/{num_samples}",
-                        (x, y-10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0,255,0), 2)
-
-            time.sleep(0.2)  # wait 200ms before next capture
+                        (left, top-10), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0,255,0), 2)
 
             if count >= num_samples:
                 cap.release()
@@ -59,32 +59,39 @@ def capture_images(person_name, num_samples=20):
     cap.release()
     cv2.destroyAllWindows()
 
+
 # -----------------------------
 # Train model
 # -----------------------------
 def train_model():
-    data, labels = [], []
+    encodings = []
+    labels = []
     label_map = {}
     label_id = 0
 
     for person in os.listdir("dataset"):
-        label_map[label_id] = person
         person_path = os.path.join("dataset", person)
+        if not os.path.isdir(person_path):
+            continue
+
+        label_map[label_id] = person
 
         for img_name in os.listdir(person_path):
-            img = cv2.imread(os.path.join(person_path, img_name), cv2.IMREAD_GRAYSCALE)
-            if img is None:
-                continue
-            data.append(img.flatten())
-            labels.append(label_id)
+            img_path = os.path.join(person_path, img_name)
+            img = face_recognition.load_image_file(img_path)
+            face_encs = face_recognition.face_encodings(img)
+
+            if len(face_encs) > 0:
+                encodings.append(face_encs[0])
+                labels.append(label_id)
 
         label_id += 1
 
-    data = np.array(data)
+    encodings = np.array(encodings)
     labels = np.array(labels)
 
     model = KNeighborsClassifier(n_neighbors=3)
-    model.fit(data, labels)
+    model.fit(encodings, labels)
 
     print("[INFO] Training completed.")
     return model, label_map
@@ -95,23 +102,25 @@ def train_model():
 # -----------------------------
 def run_recognition(model, label_map):
     cap = cv2.VideoCapture(0)
-    face_cascade = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
-
     print("[INFO] Starting real-time recognition. Press 'q' to quit.")
 
     while True:
         ret, frame = cap.read()
-        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
-        faces = face_cascade.detectMultiScale(gray, 1.3, 5)
+        if not ret:
+            break
 
-        for (x, y, w, h) in faces:
-            face = gray[y:y+h, x:x+w]
-            face_resized = cv2.resize(face, (200, 200)).flatten().reshape(1, -1)
-            pred = model.predict(face_resized)[0]
+        rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+
+        # detect multiple faces
+        boxes = face_recognition.face_locations(rgb)
+        encs = face_recognition.face_encodings(rgb, boxes)
+
+        for (top, right, bottom, left), enc in zip(boxes, encs):
+            pred = model.predict([enc])[0]
             name = label_map[pred]
 
-            cv2.rectangle(frame, (x, y), (x+w, y+h), (0,255,0), 2)
-            cv2.putText(frame, name, (x, y-10),
+            cv2.rectangle(frame, (left, top), (right, bottom), (0,255,0), 2)
+            cv2.putText(frame, name, (left, top-10),
                         cv2.FONT_HERSHEY_SIMPLEX, 0.9, (0,255,0), 2)
 
         cv2.imshow("Face Recognition", frame)
